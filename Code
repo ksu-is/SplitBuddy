@@ -63,6 +63,7 @@ class SplitterApp(tk.Frame):
             var.trace_add("write", lambda *args: self.update_results())
         self.custom_var.trace_add("write", lambda *args: self.custom_changed())
         self.reset()
+        self.add_receipt_button()  # shows the RECEIPT button
  
     def caption(self, parent, title, hint=""):
         row = tk.Frame(parent, bg=CARD)
@@ -179,6 +180,58 @@ class SplitterApp(tk.Frame):
             var.set(money(value))
         # Leftover cents are given to a few people so the shares add up exactly
         self.note.config(text=f"{extra} of {people} people pay {money(total_pp + 0.01)} so the total adds up." if extra else "", fg=MUTED)
+
+  #Receipt feature under Reset button
+
+    def add_receipt_button(self):
+        self.button(self.note.master, "RECEIPT", CYAN, DARK, self.show_receipt).grid(
+            row=8, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+    def read_inputs(self):
+        prices = Bill.parse_prices(self.bill_var.get())
+        tax = Bill.parse(self.tax_var.get(), "Tax rate", blank=0)
+        tip = Bill.parse(self.custom_var.get(), "Custom tip", blank=self.selected_tip or 0)
+        people = Bill.parse(self.people_var.get(), "Number of people", 1, 999, integer=True)
+        return prices, tax, tip, people
+
+    def receipt_text(self, prices, tax_rate, tip_rate, people):
+        def line(name, amount):
+            return f"{name:<18}{money(amount):>16}"
+
+        sub = sum(prices)
+        _, _, share, extra = Bill.calculate(prices, tax_rate, tip_rate, people)
+        total = (round(share * 100) * people + extra) / 100
+
+        rows = ["RECEIPT".center(34), "=" * 34]
+        rows += [line(f"Item {i}", price) for i, price in enumerate(prices, 1)]
+        rows += ["-" * 34,
+                 line("Subtotal", sub),
+                 line(f"Tax ({tax_rate:g}%)", sub * tax_rate / 100),
+                 line(f"Tip ({tip_rate:g}%)", sub * tip_rate / 100),
+                 line("TOTAL", total),
+                 "=" * 34,
+                 f"Split between: {people}"]
+        if extra:
+            rows += [line(f"{extra} pay", share + 0.01),
+                     line(f"{people - extra} pay", share)]
+        else:
+            rows.append(line("Each pays", share))
+        return "\n".join(rows)
+
+    def show_receipt(self):
+        try:
+            prices, tax, tip, people = self.read_inputs()
+        except ValueError as err:
+            self.note.config(text=str(err), fg=ERROR)
+            return
+        if not prices:
+            self.note.config(text="Enter at least one price first.", fg=ERROR)
+            return
+        window = tk.Toplevel(self)
+        window.title("Receipt")
+        window.configure(bg=CARD)
+        tk.Label(window, text=self.receipt_text(prices, tax, tip, people), bg=CARD, fg=DARK,
+                 font=(FONT, 11), justify="left", padx=24, pady=20).pack()
  
  
 root = tk.Tk()
