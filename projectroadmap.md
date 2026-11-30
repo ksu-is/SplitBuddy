@@ -4,5 +4,6 @@
 - [x] Find similar repositories
 - [x] Develop code
 - [x] Test the code
+- [x] Adding a receipt function
 - [ ] Updates and test the code
 - [ ] Frequently update Readme.md and projectroadmap,md
