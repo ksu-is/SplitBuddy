@@ -1,7 +1,8 @@
-- [ ] Create repository
-- [ ] Create Readme.md
-- [ ] Create projectroadmap.md
-- [ ] Find similar repositories
-- [ ] Develop code
-- [ ] Updates and test code
+- [x] Create repository
+- [x] Create Readme.md
+- [x] Create projectroadmap.md
+- [x] Find similar repositories
+- [x] Develop code
+- [x] Test the code
+- [ ] Updates and test the code
 - [ ] Frequently update Readme.md and projectroadmap,md
