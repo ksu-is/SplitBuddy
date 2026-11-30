@@ -1,0 +1,189 @@
+import math
+import re
+import tkinter as tk
+ 
+# Colors of the calcultor
+PAGE, CARD, DARK, CYAN, INPUT = "#C5E4E7", "#FFFFFF", "#00474B", "#26C2AE", "#F4FAFA"
+HOVER, LABEL, MUTED, ERROR, TITLE = "#9FE8DF", "#5E7A7D", "#7F9C9F", "#E17052", "#547878"
+FONT = "Courier New"
+#Percentage of tip buttons
+TIPS = [15, 18, 20, 22, 25]
+ 
+#Formats a number as a dollar amount 
+def money(amount):
+    return f"${amount:,.2f}"
+ 
+ 
+class Bill:
+
+    @staticmethod
+    def parse(text, label, minimum=0.0, maximum=100.0, integer=False, blank=None):
+        text = text.strip()
+        if not text and blank is not None:
+            return blank
+        try:
+            value = int(text) if integer else float(text)
+        except ValueError:
+            raise ValueError(f"{label} must be a valid {'whole ' if integer else ''}number.")
+        if not (math.isfinite(value) and minimum <= value <= maximum):
+            raise ValueError(f"{label} must be between {minimum:g} and {maximum:,.0f}.")
+        return value
+ 
+    @classmethod
+
+#Prices can be separated by commas, spaces or plus signs
+    def parse_prices(cls, text):
+        tokens = [t.lstrip("$") for t in re.split(r"[,\s+]+", text.strip())]
+        return [cls.parse(t, "Each price", 0, 1e7) for t in tokens if t]
+ 
+ #Works out what each person owes. The total is split in whole cents so the shares add up exactly.
+    @staticmethod
+    def calculate(prices, tax_rate, tip_rate, people):
+        sub = sum(prices)
+        tax, tip = sub * tax_rate / 100, sub * tip_rate / 100
+        base, extra = divmod(round((sub + tax + tip) * 100), people)
+        return tip / people, tax / people, base / 100, extra
+ 
+ 
+class SplitterApp(tk.Frame):
+ 
+    def __init__(self, master):
+        super().__init__(master, bg=PAGE, padx=40, pady=30)
+        self.bill_var, self.tax_var = tk.StringVar(), tk.StringVar()
+        self.custom_var, self.people_var = tk.StringVar(), tk.StringVar()
+        self.results = {k: tk.StringVar() for k in ("Tip Amount", "Tax Amount", "Total")}
+        self.selected_tip = None
+        self.tip_buttons = {}
+        self.grid()
+        self.create_widgets()
+        self.bind_keys(master)
+        
+        # Recalculate live whenever anything is typed
+        for var in (self.bill_var, self.tax_var, self.people_var):
+            var.trace_add("write", lambda *args: self.update_results())
+        self.custom_var.trace_add("write", lambda *args: self.custom_changed())
+        self.reset()
+ 
+    def caption(self, parent, title, hint=""):
+        row = tk.Frame(parent, bg=CARD)
+        tk.Label(row, text=title, bg=CARD, fg=LABEL, font=(FONT, 10, "bold")).pack(side="left")
+        tk.Label(row, text=hint, bg=CARD, fg=MUTED, font=(FONT, 8)).pack(side="left", padx=6)
+        return row
+ 
+    def field(self, parent, icon, var, width):
+        box = tk.Frame(parent, bg=INPUT)
+        tk.Label(box, text=icon, bg=INPUT, fg=MUTED, font=(FONT, 11, "bold")).pack(side="left", padx=(8, 0))
+        entry = tk.Entry(box, textvariable=var, width=width, justify="right", bd=0, bg=INPUT, fg=DARK,
+                         font=(FONT, 14, "bold"), insertbackground=DARK, highlightthickness=2,
+                         highlightbackground=INPUT, highlightcolor=CYAN)
+        entry.pack(side="left", fill="x", expand=True, ipady=6)
+        return box, entry
+ 
+    def button(self, parent, text, bg, fg, command, size=14):
+        btn = tk.Label(parent, text=text, bg=bg, fg=fg, font=(FONT, size, "bold"), cursor="hand2", pady=6)
+        btn.base = (bg, fg)
+        btn.bind("<Button-1>", lambda event: command())
+        btn.bind("<Enter>", lambda event: btn.config(bg=HOVER, fg=DARK))
+        btn.bind("<Leave>", lambda event: btn.config(bg=btn.base[0], fg=btn.base[1]))
+        return btn
+
+ #Creates the widgets to be used in the grid
+    def create_widgets(self):
+        tk.Label(self, text="S P L I\nT T E R", bg=PAGE, fg=TITLE, font=(FONT, 16, "bold")).grid(row=0, pady=(0, 24))
+        card = tk.Frame(self, bg=CARD, padx=22, pady=22)
+        card.grid(row=1)
+ 
+        # --- Left side: inputs
+        left = tk.Frame(card, bg=CARD)
+        left.grid(row=0, column=0, sticky="n", padx=(0, 22))
+        self.caption(left, "Bill", "price of each food, e.g. 12.50, 9.25, 3").grid(row=0, sticky="w")
+        box, self.bill_entry = self.field(left, "$", self.bill_var, 30)
+        box.grid(row=1, sticky="ew", pady=(4, 18))
+ 
+        self.caption(left, "Select Tip %").grid(row=2, sticky="w")
+        tips = tk.Frame(left, bg=CARD)
+        tips.grid(row=3, sticky="ew", pady=(4, 18))
+        tips.grid_columnconfigure((0, 1, 2), uniform="tip", weight=1)
+        for i, value in enumerate(TIPS):
+            btn = self.button(tips, f"{value}%", DARK, "white", lambda v=value: self.pick_tip(v))
+            btn.grid(row=i // 3, column=i % 3, padx=3, pady=3, sticky="ew")
+            self.tip_buttons[value] = btn
+        box, _ = self.field(tips, "Custom", self.custom_var, 4)
+        box.grid(row=1, column=2, padx=3, pady=3, sticky="nsew")
+ 
+        two = tk.Frame(left, bg=CARD)
+        two.grid(row=4, sticky="ew")
+        for col, (title, icon, var) in enumerate([("Tax Rate", "%", self.tax_var), ("Number of People", "#", self.people_var)]):
+            self.caption(two, title).grid(row=0, column=col, sticky="w", padx=(0, 10))
+            box, _ = self.field(two, icon, var, 10)
+            box.grid(row=1, column=col, sticky="ew", padx=(0, 10 if col == 0 else 0), pady=(4, 0))
+ 
+        # --- Right side: results
+        right = tk.Frame(card, bg=DARK, padx=26, pady=26)
+        right.grid(row=0, column=1, sticky="ns")
+        for row, (name, var) in enumerate(self.results.items()):
+            tk.Label(right, text=name, bg=DARK, fg="white", font=(FONT, 11, "bold")).grid(row=row * 2, column=0, sticky="sw")
+            tk.Label(right, text="/ person", bg=DARK, fg=MUTED, font=(FONT, 9)).grid(row=row * 2 + 1, column=0, sticky="nw")
+            tk.Label(right, textvariable=var, bg=DARK, fg=CYAN, font=(FONT, 24, "bold")).grid(
+                row=row * 2, column=1, rowspan=2, sticky="e", padx=(30, 0), pady=8)
+        self.note = tk.Label(right, bg=DARK, fg=MUTED, font=(FONT, 9), wraplength=280, justify="left")
+        self.note.grid(row=6, column=0, columnspan=2, sticky="sw", pady=10)
+        right.grid_rowconfigure(6, weight=1)
+        self.button(right, "RESET", CYAN, DARK, self.reset).grid(row=7, column=0, columnspan=2, sticky="ew")
+        self.bill_entry.focus_set()
+ 
+    def bind_keys(self, master):
+        master.bind("<Escape>", lambda event: self.reset())
+ 
+ #Highlights the selected tip button and darkens the rest
+    def refresh_tip_buttons(self):
+        for value, btn in self.tip_buttons.items():
+            btn.base = (CYAN, DARK) if value == self.selected_tip else (DARK, "white")
+            btn.config(bg=btn.base[0], fg=btn.base[1])
+ 
+    def pick_tip(self, value):
+        self.custom_var.set("")
+        self.selected_tip = value
+        self.refresh_tip_buttons()
+        self.update_results()
+ 
+    def custom_changed(self):
+        if self.custom_var.get().strip():
+            self.selected_tip = None
+            self.refresh_tip_buttons()
+        self.update_results()
+ 
+    def reset(self):
+        self.bill_var.set("")
+        self.tax_var.set("0")
+        self.custom_var.set("")
+        self.people_var.set("2")
+        self.selected_tip = None
+        self.refresh_tip_buttons()
+        self.update_results()
+        self.bill_entry.focus_set()
+ 
+    def update_results(self):
+        try:
+            prices = Bill.parse_prices(self.bill_var.get())
+            tax = Bill.parse(self.tax_var.get(), "Tax rate", blank=0)
+            tip = Bill.parse(self.custom_var.get(), "Custom tip", blank=self.selected_tip or 0)
+            people = Bill.parse(self.people_var.get(), "Number of people", 1, 999, integer=True)
+        except ValueError as err:
+            for var in self.results.values():
+                var.set("--")
+            self.note.config(text=str(err), fg=ERROR)
+            return
+        tip_pp, tax_pp, total_pp, extra = Bill.calculate(prices, tax, tip, people)
+        for var, value in zip(self.results.values(), (tip_pp, tax_pp, total_pp)):
+            var.set(money(value))
+        # Leftover cents are given to a few people so the shares add up exactly
+        self.note.config(text=f"{extra} of {people} people pay {money(total_pp + 0.01)} so the total adds up." if extra else "", fg=MUTED)
+ 
+ 
+root = tk.Tk()
+root.title("Splitter")
+root.configure(bg=PAGE)
+root.resizable(False, False)
+app = SplitterApp(root)
+root.mainloop()
