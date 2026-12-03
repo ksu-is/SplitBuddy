@@ -63,8 +63,9 @@ class SplitterApp(tk.Frame):
             var.trace_add("write", lambda *args: self.update_results())
         self.custom_var.trace_add("write", lambda *args: self.custom_changed())
         self.reset()
-        self.add_receipt_button()  # shows the RECEIPT button
- 
+        self.add_receipt_button()# shows the RECEIPT button
+        self.add_converter_button() #shows tha CONVERT button
+
     def caption(self, parent, title, hint=""):
         row = tk.Frame(parent, bg=CARD)
         tk.Label(row, text=title, bg=CARD, fg=LABEL, font=(FONT, 10, "bold")).pack(side="left")
@@ -233,7 +234,83 @@ class SplitterApp(tk.Frame):
         tk.Label(window, text=self.receipt_text(prices, tax, tip, people), bg=CARD, fg=DARK,
                  font=(FONT, 11), justify="left", padx=24, pady=20).pack()
  
- 
+
+ #Currency converter feature under Receipt button
+
+    # How much 1 US dollar is worth in each currency.
+    RATES = {"EUR": 0.92, "GBP": 0.79, "CAD": 1.37, "MXN": 18.00, "JPY": 150.0,
+             "KRW": 1400.0, "INR": 84.0, "CNY": 7.20, "AUD": 1.52}
+    NO_CENTS = ("JPY", "KRW")  # currencies normally shown without decimals
+
+    def add_converter_button(self):
+        self.button(self.note.master, "CONVERT", CYAN, DARK, self.show_converter).grid(
+            row=9, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+    def format_currency(self, amount, code):
+        places = 0 if code in self.NO_CENTS else 2
+        return f"{amount:,.{places}f} {code}"
+
+    def converter_text(self, total, share, extra, people, rate, code):
+        def line(name, usd):
+            return f"{name:<12}{money(usd):>12}  =  {self.format_currency(usd * rate, code)}"
+
+        rows = [line("Bill total", total)]
+        if extra:
+            rows += [line(f"{extra} pay", share + 0.01),
+                     line(f"{people - extra} pay", share)]
+        else:
+            rows.append(line("Each pays", share))
+        return "\n".join(rows)
+
+    def show_converter(self):
+        try:
+            prices, tax, tip, people = self.read_inputs()
+        except ValueError as err:
+            self.note.config(text=str(err), fg=ERROR)
+            return
+        if not prices:
+            self.note.config(text="Enter at least one price first.", fg=ERROR)
+            return
+        _, _, share, extra = Bill.calculate(prices, tax, tip, people)
+        total = (round(share * 100) * people + extra) / 100
+
+        window = tk.Toplevel(self)
+        window.title("Currency Converter")
+        window.configure(bg=CARD, padx=24, pady=20)
+        window.resizable(False, False)
+
+        code_var = tk.StringVar(value="EUR")
+        rate_var = tk.StringVar(value=f"{self.RATES['EUR']:g}")
+
+        # Currency picker
+        self.caption(window, "Currency").grid(row=0, column=0, sticky="w")
+        menu = tk.OptionMenu(window, code_var, *self.RATES)
+        menu.config(bg=DARK, fg="white", activebackground=HOVER, activeforeground=DARK,
+                    font=(FONT, 11, "bold"), bd=0, highlightthickness=0, cursor="hand2")
+        menu["menu"].config(bg=CARD, fg=DARK, font=(FONT, 10))
+        menu.grid(row=1, column=0, sticky="ew", pady=(4, 14))
+
+        # Exchange rate 
+        self.caption(window, "Rate", "1 USD = ?").grid(row=2, column=0, sticky="w")
+        box, _ = self.field(window, "=", rate_var, 12)
+        box.grid(row=3, column=0, sticky="ew", pady=(4, 14))
+
+        output = tk.Label(window, bg=CARD, fg=DARK, font=(FONT, 11), justify="left")
+        output.grid(row=4, column=0, sticky="w")
+
+        def convert(*args):
+            try:
+                rate = Bill.parse(rate_var.get(), "Rate", 0, 1e6)
+                if rate == 0:
+                    raise ValueError("Rate must be more than 0.")
+            except ValueError as err:
+                output.config(text=str(err), fg=ERROR)
+                return
+            output.config(text=self.converter_text(total, share, extra, people, rate, code_var.get()), fg=DARK)
+
+        code_var.trace_add("write", lambda *args: rate_var.set(f"{self.RATES[code_var.get()]:g}"))
+        rate_var.trace_add("write", convert)
+        convert()
 root = tk.Tk()
 root.title("Splitter")
 root.configure(bg=PAGE)
