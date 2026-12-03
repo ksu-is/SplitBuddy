@@ -311,9 +311,97 @@ class SplitterApp(tk.Frame):
         code_var.trace_add("write", lambda *args: rate_var.set(f"{self.RATES[code_var.get()]:g}"))
         rate_var.trace_add("write", convert)
         convert()
+
+  #Calculation history feature under Convert button
+
+    def add_history_buttons(self):
+        self.history = []  # saved calculations, newest last
+        row = tk.Frame(self.note.master, bg=DARK)
+        row.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        row.grid_columnconfigure((0, 1), uniform="hist", weight=1)
+        self.button(row, "SAVE", CYAN, DARK, self.save_to_history).grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        self.button(row, "HISTORY", CYAN, DARK, self.show_history).grid(row=0, column=1, sticky="ew", padx=(4, 0))
+
+    def save_to_history(self):
+        from datetime import datetime
+        try:
+            prices, tax, tip, people = self.read_inputs()
+        except ValueError as err:
+            self.note.config(text=str(err), fg=ERROR)
+            return
+        if not prices:
+            self.note.config(text="Enter at least one price first.", fg=ERROR)
+            return
+        # Don't save the same calculation twice in a row
+        if self.history and self.history[-1]["inputs"] == (prices, tax, tip, people):
+            self.note.config(text="This calculation is already saved.", fg=MUTED)
+            return
+        _, _, share, extra = Bill.calculate(prices, tax, tip, people)
+        total = (round(share * 100) * people + extra) / 100
+        self.history.append({"time": datetime.now(), "inputs": (prices, tax, tip, people),
+                             "total": total, "share": share, "extra": extra})
+        self.note.config(text=f"Saved to history ({len(self.history)} saved).", fg=MUTED)
+
+    def history_line(self, entry):
+        prices, tax, tip, people = entry["inputs"]
+        each = money(entry["share"]) + ("+" if entry["extra"] else "")
+        return (f"{entry['time']:%H:%M}  {money(entry['total']):>11}  "
+                f"{people:>3} ppl  {each:>10} each  tip {tip:g}%")
+
+    def load_from_history(self, entry):
+        prices, tax, tip, people = entry["inputs"]
+        self.bill_var.set(", ".join(f"{p:g}" for p in prices))
+        self.tax_var.set(f"{tax:g}")
+        self.people_var.set(str(people))
+        if tip in TIPS:
+            self.pick_tip(tip)
+        elif tip:
+            self.custom_var.set(f"{tip:g}")
+        else:
+            self.custom_var.set("")
+            self.selected_tip = None
+            self.refresh_tip_buttons()
+            self.update_results()
+
+    def show_history(self):
+        if not self.history:
+            self.note.config(text="No history yet - press SAVE to add a calculation.", fg=MUTED)
+            return
+        window = tk.Toplevel(self)
+        window.title("Calculation History")
+        window.configure(bg=CARD, padx=24, pady=20)
+        window.resizable(False, False)
+
+        self.caption(window, "History", "newest first - pick one and press LOAD").grid(
+            row=0, column=0, columnspan=2, sticky="w")
+        listbox = tk.Listbox(window, width=58, height=min(len(self.history), 10), bd=0,
+                             bg=INPUT, fg=DARK, font=(FONT, 10), selectbackground=CYAN,
+                             selectforeground=DARK, highlightthickness=0, activestyle="none")
+        listbox.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 14))
+        entries = list(reversed(self.history))  # newest at the top
+        for entry in entries:
+            listbox.insert("end", self.history_line(entry))
+        listbox.selection_set(0)
+
+        def load():
+            picked = listbox.curselection()
+            if picked:
+                self.load_from_history(entries[picked[0]])
+                window.destroy()
+
+        def clear():
+            self.history.clear()
+            self.note.config(text="History cleared.", fg=MUTED)
+            window.destroy()
+
+        listbox.bind("<Double-Button-1>", lambda event: load())
+        self.button(window, "LOAD", DARK, "white", load, size=12).grid(row=2, column=0, sticky="ew", padx=(0, 4))
+        self.button(window, "CLEAR", DARK, "white", clear, size=12).grid(row=2, column=1, sticky="ew", padx=(4, 0))
+
 root = tk.Tk()
 root.title("Splitter")
 root.configure(bg=PAGE)
 root.resizable(False, False)
 app = SplitterApp(root)
+app.add_history_buttons()  # shows the SAVE and HISTORY buttons
 root.mainloop()
