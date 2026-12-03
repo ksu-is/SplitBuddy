@@ -7,6 +7,7 @@ A program that help people split their bills, tax, and tips fairly among them.
 - Automatic payment calculation
 - Converting the bills to different currencies
 - Generating digital receipt
+- Calculation save & history
 
 # Goals
 - Simplifying bill splitting
